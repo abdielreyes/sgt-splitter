@@ -80,3 +80,11 @@ def test_full_length_song():
     r = analysis.analyze(song(prog, 90), 440)
     assert r["bpm"] == pytest.approx(90, rel=0.01)
     assert accuracy(r, prog, 90) >= 0.95
+
+
+def test_options():
+    prog = [(2, "m7"), (7, "7"), (0, "maj7"), (9, "m7")] * 3
+    r = analysis.analyze(song(prog, 100), 440, detail="simple")
+    assert {c["quality"] for c in r["chords"]} <= {"", "m"}
+    half = analysis.analyze(song(prog, 120), 440, tempo="half")
+    assert half["bpm"] == pytest.approx(60, rel=0.02)

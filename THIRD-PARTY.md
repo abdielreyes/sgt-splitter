@@ -10,8 +10,9 @@ Sgt. Splitter's own license ([LICENSE.md](LICENSE.md)) covers only the code in t
 | FFmpeg | GPL or LGPL, depending on the build | Allowed as a separate program; redistributing it carries GPL duties |
 | AMD ROCm, NVIDIA CUDA libraries | Their vendors' terms | Read them before redistributing |
 | **diffq** (required by audio-separator) | **CC BY-NC 4.0** | **Not allowed** |
-| **Demucs models** `htdemucs_ft`, `htdemucs_6s` | **Unclear; the author says the 6-stem model is likely CC BY-NC** | **Not cleared** |
-| Whisper `large-v2` model | MIT | Allowed |
+| **BS-Roformer SW model** | **No clear license; at least one project lists it as CC BY-NC-SA 4.0** | **Not cleared** |
+| **Demucs models** `htdemucs`, `htdemucs_6s` | **Unclear; the author says the 6-stem model is likely CC BY-NC** | **Not cleared** |
+| Whisper `large-v2` and `turbo` models | MIT | Allowed |
 
 YouTube downloads and lyrics from LRCLIB are also subject to YouTube's terms and to the rights of the music's owners.
 

@@ -39,6 +39,19 @@ Paste a link to a single video (up to 20 minutes). This needs Node.js or Deno in
 
 That file gives access to the account, so never share it (git ignores it). YouTube may suspend accounts used for downloading, so prefer a secondary one.
 
+## Instruments and quality
+Choose 4 stems, 6 stems, vocals and backing, or Custom to pick the instruments yourself. Everything you do not pick goes together into "other". **Split again** redoes a song with other options and keeps its lyrics and notes.
+
+| Quality | AI model | Piano | Guitar | Bass | Drums | 4-minute song |
+|---|---|---|---|---|---|---|
+| Fast | Demucs 6 stems | 1.0 | 0.2 | 3.9 | 8.4 | 16 s |
+| **Balanced** (recommended) | BS-Roformer SW | 8.5 | 4.4 | 10.6 | 13.6 | 46 s |
+| Best | BS-Roformer SW, averaged 3 times | 8.6 | 4.6 | 10.7 | 13.8 | 150 s |
+
+Separation quality is SDR in dB, higher is better, measured on 8 songs from [BabySlakh](https://zenodo.org/records/4603870) with an RX 7800 XT. Those songs use sampled instruments and have no vocals, so real recordings will differ. Guitar is still the hardest instrument. Cards with less than 5.5 GB of memory use shorter windows automatically, which costs about 0.5 to 2 dB. The first use of a quality downloads its model (BS-Roformer: 700 MB).
+
+Chords (level of detail, how often they change, half or double tempo) and lyrics transcription (Fast, Balanced, Best) have their own options in the player.
+
 ## Varispeed and 440
 Pitch and speed move together, with no time-stretching. "Play in 440" uses the estimated tuning of the song. The estimate only knows the distance to the nearest semitone, so if the recording is off by more than half a semitone, add the -1 / +1 semitone buttons. You can also type the tuning yourself.
 
@@ -55,7 +68,7 @@ Saved automatically with each song in `data/<song>/text.json`. Lyrics can be wri
 See [AGENTS.md](AGENTS.md) for the architecture, commands and known traps.
 
 ## Credits
-[python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator), [Demucs](https://github.com/facebookresearch/demucs), [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui), [Whisper](https://github.com/openai/whisper), FFmpeg.
+[python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator), [Demucs](https://github.com/facebookresearch/demucs), BS-Roformer SW by jarredou, [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui), [Whisper](https://github.com/openai/whisper), FFmpeg.
 
 ## License
 Free for noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You may use, change and share it for personal projects, study, research and other noncommercial purposes, keeping the license and its notice. Commercial use, including offering it as part of a paid product or service, needs separate permission from the author.

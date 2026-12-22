@@ -1,10 +1,10 @@
-"""Prove that a real Demucs split runs on the GPU. Optional arguments: an audio file, and 4 or 6."""
+"""Prove that a real split runs on the GPU. Optional arguments: an audio file, and fast, balanced or best."""
 import sys
 import time
 
 import numpy as np
 
-from app import audio, device, separation
+from app import audio, device, options, separation
 
 
 def main():
@@ -19,14 +19,14 @@ def main():
     else:
         t = np.arange(audio.SR * 30) / audio.SR
         mix = np.stack([0.3 * np.sin(2 * np.pi * f * t) for f in (220, 330)], axis=1).astype(np.float32)
-    mode = sys.argv[2] if len(sys.argv) > 2 else "4"
-    separation.load(mode)  # download and load outside the timing
+    settings = options.split_settings(options.INSTRUMENTS, sys.argv[2] if len(sys.argv) > 2 else "balanced")
+    separation.load(settings)  # download and load outside the timing
     start = time.time()
-    stems = separation.split(mix, mode, lambda p: None)
+    stems = separation.split(mix, settings)
     took = time.time() - start
     memory = device.memory_gb()
     residual = np.sqrt(np.mean((sum(stems.values()) - mix) ** 2)) / np.sqrt(np.mean(mix**2))
-    print(f"{len(mix) / audio.SR:.0f}s of audio -> {list(stems)} in {took:.1f}s, GPU memory {memory:.2f} GB")
+    print(f"{len(mix) / audio.SR:.0f}s of audio, {settings['quality']} -> {list(stems)} in {took:.1f}s, GPU memory {memory:.2f} GB")
     print(f"stem sum differs from original by {20 * np.log10(residual + 1e-9):.1f} dB")
     if memory < 0.05:
         sys.exit("FAIL: the model did not use GPU memory")

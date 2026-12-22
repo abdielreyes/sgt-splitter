@@ -8,6 +8,7 @@ import soundfile as sf
 import soxr
 
 SR = 44100
+FORMATS = {"wav": "wav", "wav32": "wav", "flac": "flac", "mp3": "mp3"}  # file extensions
 
 
 class AudioError(Exception):
@@ -69,8 +70,8 @@ def fit(tracks):
 
 
 def write(path, x, fmt):
-    if fmt == "wav":
-        sf.write(path, x, SR, format="WAV", subtype="PCM_24")
+    if fmt != "mp3":
+        sf.write(path, x, SR, format="FLAC" if fmt == "flac" else "WAV", subtype="FLOAT" if fmt == "wav32" else "PCM_24")
         return
     out = subprocess.run(
         ["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "pipe:0",
@@ -103,7 +104,7 @@ def export_zip(paths, cents, fmt, out, workdir, prefix, on_progress=lambda p: No
     tracks = fit(tracks)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
         for i, (path, track) in enumerate(zip(paths, tracks)):
-            tmp = workdir / f"{path.stem}.{fmt}"
+            tmp = workdir / path.stem
             write(tmp, track, fmt)
-            z.write(tmp, f"{prefix} - {path.stem}.{fmt}")
+            z.write(tmp, f"{prefix} - {path.stem}.{FORMATS[fmt]}")
             on_progress(0.5 + 0.5 * (i + 1) / len(paths))

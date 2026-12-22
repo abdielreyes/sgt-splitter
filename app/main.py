@@ -11,16 +11,15 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import audio, lyrics, worker, youtube
+from . import audio, lyrics, options, worker, youtube
 from .paths import DATA
-from .separation import MODES
 
 EXTENSIONS = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".aif", ".aiff"}
 MAX_BYTES = 500 * 2**20
@@ -29,7 +28,7 @@ jobs = {}
 exports = {}  # progress of downloads being prepared, by the token the page chose
 lock = threading.Lock()
 work = queue.Queue()  # (function, song), run one at a time so tasks never share the GPU
-gpu = None  # name of the GPU, or None
+gpu = None  # {"name", "kind", "memory_gb"}, or None
 busy = None  # id of the finished song whose files are being read by a task
 
 
@@ -60,8 +59,12 @@ def process(job):
         else:
             job.update(message)
 
-    result = worker.run_with_retry(["split", folder, job["mode"], job["source"]], report)
-    update(job, status="done", step="", progress=1, analysis="pending", **result)
+    settings = options.of_song(job)
+    result = worker.run_with_retry(["split", folder, json.dumps(settings), job["source"]], report)
+    update(job, status="done", step="", progress=1, analysis="pending", split=settings, split_at=time.time(), **result)
+    for f in folder.glob("*.flac"):  # instruments of an earlier split that are no longer wanted
+        if f.name != job["source"] and f.stem not in result["stems"]:
+            f.unlink()
     analyze(job)
 
 
@@ -74,7 +77,8 @@ def analyze(job):
         busy = job["id"]
     folder = DATA / job["id"]
     try:
-        result = worker.run_with_retry(["analyze", folder, job["tuning"] or 0, *job["stems"]],
+        result = worker.run_with_retry(["analyze", folder, job["tuning"] or 0,
+                                        json.dumps(job.get("chords") or options.CHORD_DEFAULTS), *job["stems"]],
                                        lambda m: job.update(analysis_progress=m.get("progress", 0)))
         (folder / "analysis.json").write_text(json.dumps(result), encoding="utf-8")
         update(job, analysis="done", bpm=result["bpm"])
@@ -96,7 +100,7 @@ def detect_lyrics(job):
     state = job["lyrics"]
     try:
         state.update(state="working")
-        result = worker.run_with_retry(["lyrics", folder, state["language"]],
+        result = worker.run_with_retry(["lyrics", folder, state["language"], json.dumps(options.LYRICS[state["quality"]])],
                                        lambda m: state.update({"progress": 0, **m}))
         (folder / "lyrics_ai.txt").write_text(result["text"], encoding="utf-8")
         update(job, lyrics={"state": "done", "language": result["language"]})
@@ -114,7 +118,12 @@ def work_loop():
             task(job)
         except Exception as e:  # keep serving the queue; the message is shown in the UI
             traceback.print_exc()
-            update(job, status="error", step="", error=str(e) or type(e).__name__)
+            message = str(e) or type(e).__name__
+            if job.get("stems"):  # splitting again failed: the earlier stems are still there
+                update(job, status="done", step="", split=job.get("previous") or job.get("split"),
+                       notice=f"Splitting again failed: {message}")
+            else:
+                update(job, status="error", step="", error=message)
 
 
 @asynccontextmanager
@@ -167,7 +176,8 @@ def get_job(job_id, done=False):
 
 @app.get("/api/status")
 def status():
-    return {"gpu": gpu}
+    return {"gpu": gpu and gpu["name"], "recommended": options.RECOMMENDED,
+            "speed": options.seconds_per_second(list(jobs.values()))}
 
 
 @app.get("/api/jobs")
@@ -175,11 +185,19 @@ def list_jobs():
     return sorted(jobs.values(), key=lambda j: -j["created"])
 
 
-def check_can_split(mode):
+def check_can_split():
     if not gpu:
         raise HTTPException(503, "No GPU available, so splitting is disabled.")
-    if mode not in MODES:
-        raise HTTPException(400, "Unknown mode")
+
+
+def split_form(stems: str = Form("vocals,drums,bass"), quality: str = Form(""), engine: str = Form(""),
+               overlap: int = Form(0), passes: int = Form(0)):
+    """The splitting options sent by the page."""
+    check_can_split()
+    try:
+        return options.split_settings(stems.split(","), quality or options.RECOMMENDED, engine, overlap, passes)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 def enqueue(job_id, **values):
@@ -191,19 +209,17 @@ def enqueue(job_id, **values):
 
 
 @app.post("/api/links")
-def create_job_from_link(url: str = Form(...), mode: str = Form("4")):
-    check_can_split(mode)
+def create_job_from_link(url: str = Form(...), split: dict = Depends(split_form)):
     video = youtube.video_id(url)
     if not video:
         raise HTTPException(400, "That is not a link to a YouTube video")
     job_id = uuid.uuid4().hex
     (DATA / job_id).mkdir(parents=True)
-    return enqueue(job_id, title=f"youtu.be/{video}", mode=mode, video=video)
+    return enqueue(job_id, title=f"youtu.be/{video}", split=split, video=video)
 
 
 @app.post("/api/jobs")
-def create_job(file: UploadFile = File(...), mode: str = Form("4")):
-    check_can_split(mode)
+def create_job(file: UploadFile = File(...), split: dict = Depends(split_form)):
     name = Path(file.filename or "song")
     ext = name.suffix.lower()
     if ext not in EXTENSIONS:
@@ -215,7 +231,7 @@ def create_job(file: UploadFile = File(...), mode: str = Form("4")):
     folder.mkdir(parents=True)
     with open(folder / f"original{ext}", "wb") as f:
         shutil.copyfileobj(file.file, f)
-    return enqueue(job_id, title=name.stem, mode=mode, source=f"original{ext}")
+    return enqueue(job_id, title=name.stem, split=split, source=f"original{ext}")
 
 
 @app.get("/api/jobs/{job_id}")
@@ -226,7 +242,7 @@ def read_job(job_id: str):
 @app.post("/api/jobs/{job_id}/retry")
 def retry_job(job_id: str):
     job = get_job(job_id)
-    check_can_split(job["mode"])
+    check_can_split()
     with lock:
         if job["status"] != "error":
             raise HTTPException(409, "Only failed songs can be retried")
@@ -235,6 +251,21 @@ def retry_job(job_id: str):
                 leftover.unlink()
         job.pop("error", None)
         job.update(status="queued", step="Waiting", progress=0)
+        save(job)
+    work.put((process, job))
+    return job
+
+
+@app.post("/api/jobs/{job_id}/split")
+def split_again(job_id: str, split: dict = Depends(split_form)):
+    """Split a finished song with other options. Its stems stay until the new ones are ready."""
+    job = get_job(job_id)
+    with lock:
+        if job["status"] != "done" or busy == job_id or job.get("lyrics", {}).get("state") in ("queued", "working") \
+                or job.get("analysis") == "pending":
+            raise HTTPException(409, "Wait until this song has finished")
+        job.pop("notice", None)
+        job.update(status="queued", step="Waiting", progress=0, split=split, previous=options.of_song(job))
         save(job)
     work.put((process, job))
     return job
@@ -263,15 +294,20 @@ def write_text(job_id: str, text: Text):
 
 
 @app.post("/api/jobs/{job_id}/lyrics")
-def start_lyrics(job_id: str, language: str = Form("auto")):
+def start_lyrics(job_id: str, language: str = Form("auto"), quality: str = Form("balanced")):
     job = get_job(job_id, done=True)
     if not gpu:
         raise HTTPException(503, "No GPU available, so lyrics cannot be transcribed.")
     if language not in lyrics.LANGUAGES:
         raise HTTPException(400, "Unknown language")
+    if quality not in options.LYRICS:
+        raise HTTPException(400, "Unknown quality")
+    if "vocals" not in job["stems"]:
+        raise HTTPException(409, "This song was split without vocals. Split it again with them to transcribe the lyrics.")
     if job.get("lyrics", {}).get("state") in ("queued", "working"):
         raise HTTPException(409, "Already transcribing this song")
-    update(job, lyrics={"state": "queued", "step": "Waiting", "progress": 0, "language": language})
+    update(job, lyrics={"state": "queued", "step": "Waiting", "progress": 0, "language": language,
+                        "quality": quality})
     work.put((detect_lyrics, job))
     return job["lyrics"]
 
@@ -323,6 +359,21 @@ def read_analysis(job_id: str):
     return {"state": "done", **json.loads((DATA / job_id / "analysis.json").read_text(encoding="utf-8"))}
 
 
+@app.post("/api/jobs/{job_id}/analysis")
+def detect_chords(job_id: str, detail: str = Form("full"), changes: str = Form("normal"), tempo: str = Form("auto")):
+    job = get_job(job_id, done=True)
+    chosen = {"detail": detail, "changes": changes, "tempo": tempo}
+    if any(v not in options.CHORDS[k] for k, v in chosen.items()):
+        raise HTTPException(400, "Unknown chord option")
+    with lock:
+        if job.get("analysis") == "pending":
+            raise HTTPException(409, "Already detecting chords in this song")
+        job.update(analysis="pending", analysis_progress=0, chords=chosen)
+        save(job)
+    work.put((analyze, job))
+    return {"ok": True}
+
+
 @app.get("/api/jobs/{job_id}/stems/{stem}")
 def read_stem(job_id: str, stem: str):
     job = get_job(job_id, done=True)
@@ -337,7 +388,7 @@ def export_progress(token: str):
 
 
 @app.get("/api/jobs/{job_id}/export")
-def export(job_id: str, kind: str = Query(pattern="^(stem|zip|mix)$"), fmt: str = Query("wav", pattern="^(wav|mp3)$"),
+def export(job_id: str, kind: str = Query(pattern="^(stem|zip|mix)$"), fmt: str = Query("wav", pattern="^(wav|wav32|flac|mp3)$"),
            cents: float = Query(0, ge=-200, le=200), stem: str = "", gains: str = "",
            token: str = Query("", pattern="^[a-z0-9-]{0,40}$")):
     """gains is 'vocals:0.8,drums:1' and is used for kind=mix."""
@@ -370,7 +421,7 @@ def export(job_id: str, kind: str = Query(pattern="^(stem|zip|mix)$"), fmt: str 
         else:
             if kind == "stem":
                 levels = [(stem, 1.0)]
-            out, name = tmp / f"out.{fmt}", f"{title} - {stem if kind == 'stem' else 'mix'}{suffix}.{fmt}"
+            out, name = tmp / "out", f"{title} - {stem if kind == 'stem' else 'mix'}{suffix}.{audio.FORMATS[fmt]}"
             audio.export_mix([(folder / f"{s}.flac", g) for s, g in levels if g], cents, fmt, out, report)
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)

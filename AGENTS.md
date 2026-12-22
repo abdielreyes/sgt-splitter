@@ -12,7 +12,7 @@ Sgt. Splitter is a local web app that splits songs into stems with AI, then play
 
 With that Python, from the repo root:
 - `-m pytest -q`: unit tests. No GPU or models needed, but FFmpeg must be on PATH.
-- `-m scripts.check_gpu [audio] [4|6]`: a real split on the GPU. Run after touching `separation.py`, `device.py` or dependencies.
+- `-m scripts.check_gpu [audio] [fast|balanced|best]`: a real split on the GPU. Run after touching `separation.py`, `device.py` or dependencies.
 - `-m scripts.check_lyrics AUDIO [whisper model]`: a real transcription.
 
 - `scripts/build_release.py [version]`: builds the single-file launchers into `dist/` (needs Go).
@@ -26,7 +26,8 @@ There is no frontend build. Static files are read on each request, so a page rel
 | `app/main.py` | FastAPI routes, song state, the single work queue |
 | `app/worker.py` | Runs heavy tasks in a child process; crash retry and stall watchdog |
 | `app/device.py` | Picks the GPU: `cuda` (ROCm or NVIDIA) or `mps` (Apple) |
-| `app/separation.py` | Demucs through `audio-separator` |
+| `app/options.py` | Every choice the user can make (instruments, quality presets, lyrics, chords) and its checks |
+| `app/separation.py` | BS-Roformer SW and Demucs through `audio-separator` |
 | `app/audio.py` | Decode, tuning detection, varispeed, export. Everything is float32 stereo at 44.1 kHz |
 | `app/analysis.py` | Beats, tempo and chords from the stems (librosa and NumPy, CPU) |
 | `app/lyrics.py` | Whisper transcription, LRC text, LRCLIB search |
@@ -44,7 +45,7 @@ There is no frontend build. Static files are read on each request, so a page rel
 3. `analyze` runs in its own child and writes `analysis.json`. If it fails, the song is still usable.
 4. Lyrics are transcribed only on request, through the same queue, so two tasks never share the GPU.
 
-Files in `data/<id>/`: `job.json` (state), `original.*`, `<stem>.flac`, `analysis.json`, `text.json` (the user's notes and lyrics), `lyrics_ai.txt` (last transcription). Song `status`: `queued`, `working`, `done`, `error`. `analysis` and `lyrics.state` are tracked separately.
+Files in `data/<id>/`: `job.json` (state), `original.*`, `<stem>.flac`, `analysis.json`, `text.json` (the user's notes and lyrics), `lyrics_ai.txt` (last transcription). `job.json` keeps the options used: `split`, `chords`. Songs from before v1.1 have `mode` ("4" or "6") instead of `split`; `options.of_song` handles both. Song `status`: `queued`, `working`, `done`, `error`. `analysis` and `lyrics.state` are tracked separately.
 
 Child to parent protocol: stdout lines starting with `@@splitter ` followed by JSON: `{"step"}`, `{"progress"}`, then one final `{"result"}` or `{"error"}`. No final message means it crashed, and it is retried. Exit codes are not trusted: native crashes have returned 0.
 
@@ -60,6 +61,8 @@ The launcher downloads a pinned, hash-checked `uv`, which installs Python 3.12 a
 - **Never fall back to CPU for splitting.** The user requires the GPU. Without one, the app says so and refuses.
 - **Never overwrite user text.** Transcriptions go to `lyrics_ai.txt`; the page offers them.
 - **Never let a dependency replace torch.** On Windows always pass `-c constraints-windows-amd.txt` or `-c constraints-windows-nvidia.txt` when installing.
+- **`other` is the song minus the chosen instruments.** So the stems always add up to the original, whatever the user picks.
+- **Splitting again must not lose the earlier stems.** New ones are written as `<stem>.new` and renamed when all are complete.
 - **Keep the stem balance.** The engine normalizes loud stems one by one, so `separation.split` feeds it a quieter mix and undoes the gain. Any level change must use one shared gain (`audio.fit`).
 - **Varispeed moves pitch and speed together.** No time-stretching. Playback uses `playbackRate`; export resamples by the same ratio.
 - **Stems start at one shared audio-clock time.** Never start them separately.
@@ -71,6 +74,7 @@ The launcher downloads a pinned, hash-checked `uv`, which installs Python 3.12 a
 
 ## Known traps
 
+- Separation quality comes from the model, not its settings: overlap and repetitions add 0.1 to 0.2 dB, changing Demucs for BS-Roformer SW added 7 dB on piano. Numbers are in `app/options.py`. Measure against known tracks before changing a preset.
 - `librosa.beat.beat_track` (1.0.1 with numba 0.68.1) crashes Python on full-length songs on Windows. `analysis.beat_path` replaces it.
 - Whisper skips the first lines if a song starts with silence, hence `clip_timestamps=sung_stretches(...)`.
 - Whisper's word timing uses sparse tensors and float64, which Apple GPUs lack. `lyrics.load_model` keeps those parts on the CPU.
@@ -99,4 +103,4 @@ The launcher downloads a pinned, hash-checked `uv`, which installs Python 3.12 a
 
 PolyForm Noncommercial 1.0.0 (`LICENSE.md`); the owner keeps commercial rights and plans to use this code in a commercial product. So do not copy in third-party code under GPL, AGPL or noncommercial terms, and call this project "source-available", not "open source". Outside contributions need the contributor's agreement to commercial use before merging.
 
-Dependencies are listed in `THIRD-PARTY.md`: update it when adding one, and check its license first. `diffq` and the Demucs models are not cleared for commercial use, so a commercial version needs another splitting engine or models.
+Dependencies are listed in `THIRD-PARTY.md`: update it when adding one, and check its license first. `diffq`, the BS-Roformer SW model and the Demucs models are not cleared for commercial use, so a commercial version needs another splitting engine or models.

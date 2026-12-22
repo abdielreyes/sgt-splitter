@@ -1,4 +1,5 @@
 """Server behaviour with the heavy work replaced by fakes."""
+import json
 import time
 
 import pytest
@@ -14,9 +15,12 @@ def client(monkeypatch, tmp_path):
     def fake(args, on_message=lambda m: None, **kw):
         calls.append(args[0])
         if args[0] == "gpu":
-            return "Fake GPU"
+            return {"name": "Fake GPU", "kind": "cuda", "memory_gb": 16}
         if args[0] == "split":
-            return {"stems": ["vocals", "other"], "tuning": 440.0, "duration": 10.0, "split_seconds": 1}
+            chosen = json.loads(args[2])["stems"]
+            for s in [*chosen, "other"]:
+                (args[1] / f"{s}.flac").write_bytes(b"x")
+            return {"stems": [*chosen, "other"], "tuning": 440.0, "duration": 10.0, "split_seconds": 1}
         if args[0] == "analyze":
             return {"bpm": 100.0}
         return {"text": "[00:01.00] detectado", "language": "es"}
@@ -117,3 +121,55 @@ def test_cannot_delete_while_busy(client, monkeypatch):
     monkeypatch.setattr(main, "busy", None)
     assert client.delete(f"/api/jobs/{job_id}").status_code == 200
     assert client.get(f"/api/jobs/{job_id}").status_code == 404
+
+
+def test_choosing_instruments_and_quality(client):
+    send = lambda **o: client.post("/api/jobs", files={"file": ("a.mp3", b"x")}, data=o)
+    assert send(stems="piano,vocals,nonsense", quality="fast").json()["split"]["stems"] == ["vocals", "piano"]
+    assert send().json()["split"]["quality"] == "balanced"
+    custom = dict(quality="custom", engine="roformer", overlap=3, passes=2)
+    assert send(**custom).json()["split"]["overlap"] == 3
+    for bad in ({"stems": ""}, {"stems": "kazoo"}, {"quality": "x"}, {**custom, "overlap": 99}, {**custom, "engine": "x"}):
+        assert send(**bad).status_code == (200 if bad == {"stems": ""} else 400), bad
+    wait(lambda: all(j.get("analysis") == "done" for j in client.get("/api/jobs").json()))
+
+
+def test_split_again_replaces_stems_and_keeps_text(client):
+    job_id = add_song(client)
+    client.put(f"/api/jobs/{job_id}/text", json={"notes": "n", "lyrics": "mine"})
+    assert client.post(f"/api/jobs/{job_id}/split", data={"stems": "guitar", "quality": "fast"}).status_code == 200
+    get = lambda: client.get(f"/api/jobs/{job_id}").json()
+    wait(lambda: get()["status"] == "done" and get()["analysis"] == "done")
+    assert get()["stems"] == ["guitar", "other"]
+    assert sorted(f.stem for f in (client.data / job_id).glob("*.flac")) == ["guitar", "other"]
+    assert client.get(f"/api/jobs/{job_id}/text").json()["lyrics"] == "mine"
+    assert client.post(f"/api/jobs/{job_id}/lyrics").status_code == 409  # no vocals any more
+
+
+def test_failed_second_split_keeps_the_first(client, monkeypatch):
+    job_id = add_song(client)
+
+    def boom(*a, **k):
+        raise main.worker.TaskError("out of memory")
+
+    monkeypatch.setattr(main.worker, "run_with_retry", boom)
+    client.post(f"/api/jobs/{job_id}/split", data={"stems": "guitar"})
+    get = lambda: client.get(f"/api/jobs/{job_id}").json()
+    wait(lambda: "notice" in get())
+    assert get()["status"] == "done" and get()["stems"] == ["vocals", "drums", "bass", "other"]
+    assert get()["split"]["stems"] == ["vocals", "drums", "bass"]
+    assert (client.data / job_id / "vocals.flac").exists()
+
+
+def test_songs_from_older_versions(client):
+    assert main.options.of_song({"mode": "6"})["stems"] == main.options.INSTRUMENTS
+    assert main.options.of_song({"mode": "4"})["engine"] == "demucs"
+
+
+def test_chords_can_be_detected_again(client):
+    job_id = add_song(client)
+    url = f"/api/jobs/{job_id}/analysis"
+    assert client.post(url, data={"detail": "x"}).status_code == 400
+    assert client.post(url, data={"detail": "simple", "tempo": "half"}).status_code == 200
+    wait(lambda: client.get(url).json()["state"] == "done")
+    assert client.calls.count("analyze") == 2

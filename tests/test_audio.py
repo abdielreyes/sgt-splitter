@@ -64,3 +64,10 @@ def test_bad_file(tmp_path):
     f.write_bytes(b"not audio" * 100)
     with pytest.raises(audio.AudioError):
         audio.decode(f)
+
+
+@pytest.mark.parametrize("fmt,subtype", [("wav32", "FLOAT"), ("flac", "PCM_24")])
+def test_more_export_formats(tmp_path, fmt, subtype):
+    x = np.random.default_rng(0).normal(scale=0.1, size=(audio.SR, 2)).astype(np.float32)
+    audio.write(tmp_path / "out", x, fmt)
+    assert sf.info(tmp_path / "out").subtype == subtype

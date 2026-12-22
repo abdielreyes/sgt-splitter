@@ -12,7 +12,6 @@ import numpy as np
 from . import device, progress
 from .paths import MODELS as MODELS_DIR
 
-MODEL = "large-v2"
 RATE = 16000
 LANGUAGES = {"auto", "es", "en", "pt", "fr", "it", "de", "ca", "nl", "pl", "ru", "ja", "ko", "zh"}
 # Credits Whisper learned from subtitle files and tends to invent over silence.
@@ -93,16 +92,16 @@ def to_lrc(lines, gap=6):
     return "\n".join(out)
 
 
-def load_model(kind, on_step=lambda s: None, on_progress=lambda p: None):
+def load_model(name, kind, on_step=lambda s: None, on_progress=lambda p: None):
     import whisper
 
     whisper.tqdm = progress.reporter(on_progress, lambda: on_step("Downloading lyrics model"), minimum=2**20)
 
     if kind == "cuda":
-        return whisper.load_model(MODEL, device=kind, download_root=str(MODELS_DIR))
+        return whisper.load_model(name, device=kind, download_root=str(MODELS_DIR))
     # Apple's GPU has no sparse tensors and no float64. Whisper uses one of each to time
     # the words, so keep those two pieces on the CPU.
-    model = whisper.load_model(MODEL, device="cpu", download_root=str(MODELS_DIR))
+    model = whisper.load_model(name, device="cpu", download_root=str(MODELS_DIR))
     heads = model.alignment_heads
     del model.alignment_heads
     model.to(kind)
@@ -112,7 +111,8 @@ def load_model(kind, on_step=lambda s: None, on_progress=lambda p: None):
     return model
 
 
-def transcribe(vocals_path, language, on_step, on_progress):
+def transcribe(vocals_path, language, on_step, on_progress, model="large-v2", beam=None):
+    """beam: how many readings of each line are compared. None takes the first one, which is faster."""
     import soundfile as sf
     import soxr
     import torch
@@ -127,7 +127,7 @@ def transcribe(vocals_path, language, on_step, on_progress):
     if not kind:
         raise LyricsError("No GPU available, so lyrics cannot be transcribed.")
     on_step("Loading lyrics model")
-    model = load_model(kind, on_step, on_progress)
+    model = load_model(model, kind, on_step, on_progress)
     half = kind == "cuda"  # half precision is not dependable on Apple GPUs
     if language == "auto":
         clip = whisper.pad_or_trim(torch.from_numpy(busiest_window(x)).to(kind))
@@ -138,7 +138,7 @@ def transcribe(vocals_path, language, on_step, on_progress):
 
     sys.modules["whisper.transcribe"].tqdm = SimpleNamespace(tqdm=progress.reporter(on_progress))
     result = model.transcribe(
-        x, language=language, word_timestamps=True, fp16=half,
+        x, language=language, word_timestamps=True, fp16=half, beam_size=beam,
         clip_timestamps=sung_stretches(level),  # starting on silence makes Whisper skip the first lines
         condition_on_previous_text=False,  # avoids getting stuck repeating a line
         verbose=False,

@@ -27,7 +27,7 @@ jobs:
       - name: Split on the Apple GPU
         run: |
           ffmpeg -v error -f lavfi -i "sine=220:d=8" -ac 2 tone.wav
-          .venv/bin/python -m scripts.check_gpu tone.wav 6
+          .venv/bin/python -m scripts.check_gpu tone.wav balanced
       - name: Lyrics on the Apple GPU (small model)
         if: ${{ !cancelled() }}
         run: |

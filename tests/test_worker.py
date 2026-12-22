@@ -45,4 +45,4 @@ def test_frozen_child_is_killed(monkeypatch):
 def test_errors_are_not_retried(tmp_path):
     (tmp_path / "original.mp3").write_bytes(b"junk")
     with pytest.raises(worker.TaskError, match="Could not read"):
-        worker.run_with_retry(["split", tmp_path, "4", "original.mp3"])
+        worker.run_with_retry(["split", tmp_path, "{}", "original.mp3"])

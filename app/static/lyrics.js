@@ -195,6 +195,7 @@ const Lyrics = (() => {
     document.body.classList.remove('wide');
   }
 
+  $('lyQuality').value = stored('lyricsQuality').quality || 'balanced';
   $('lyEdit').oninput = e => { text.lyrics = e.target.value; changed(); };
   $('notes').oninput = e => { text.notes = e.target.value; changed(); };
   $('lyEditBtn').onclick = () => editing($('lyEdit').hidden);
@@ -221,6 +222,8 @@ const Lyrics = (() => {
   $('lyAi').onclick = guard(async () => {
     const form = new FormData();
     form.append('language', $('lyLang').value);
+    form.append('quality', $('lyQuality').value);
+    store('lyricsQuality', { quality: $('lyQuality').value });
     await api(`jobs/${song.id}/lyrics`, { method: 'POST', body: form });
     await poll();
   });

@@ -14,11 +14,37 @@
 </header>
 <main>
   <section id="home">
-    <fieldset id="modes">
-      <legend>Split into</legend>
-      <label><input type="radio" name="mode" value="4" checked> 4 stems <small>vocals, drums, bass, other. Best quality</small></label>
-      <label><input type="radio" name="mode" value="6"> 6 stems <small>adds guitar and piano</small></label>
-    </fieldset>
+    <div id="splitHome"><div id="split">
+      <fieldset id="stemSets">
+        <legend>Instruments</legend>
+        <label><input type="radio" name="set" value="4"> 4 stems <small>vocals, drums, bass, other</small></label>
+        <label><input type="radio" name="set" value="6"> 6 stems <small>adds guitar and piano</small></label>
+        <label><input type="radio" name="set" value="2"> Vocals and backing</label>
+        <label><input type="radio" name="set" value="custom"> Custom</label>
+      </fieldset>
+      <fieldset id="picks">
+        <legend>Separate these. Everything else goes together into “other”.</legend>
+        <label><input type="checkbox" value="vocals"> Vocals</label>
+        <label><input type="checkbox" value="drums"> Drums</label>
+        <label><input type="checkbox" value="bass"> Bass</label>
+        <label><input type="checkbox" value="guitar"> Guitar</label>
+        <label><input type="checkbox" value="piano"> Piano</label>
+      </fieldset>
+      <fieldset id="qualities">
+        <legend>Quality</legend>
+        <label><input type="radio" name="quality" value="fast"> Fast <small>older AI, mixes up guitar and piano</small></label>
+        <label><input type="radio" name="quality" value="balanced"> Balanced <small>recommended</small></label>
+        <label><input type="radio" name="quality" value="best"> Best <small>slightly cleaner, 3 times slower</small></label>
+        <label><input type="radio" name="quality" value="custom"> Custom</label>
+      </fieldset>
+      <fieldset id="advanced">
+        <legend>Custom quality</legend>
+        <label>AI model <select id="engine"><option value="roformer">BS-Roformer (more precise)</option><option value="demucs">Demucs (faster)</option></select></label>
+        <label title="How many times each moment is listened to">Overlap <input type="number" id="overlap" min="2" max="8" value="2"></label>
+        <label title="Repetitions that are averaged">Passes <input type="number" id="passes" min="1" max="3" value="1"></label>
+      </fieldset>
+      <p class="hint" id="estimate"></p>
+    </div></div>
     <label id="drop">
       <input type="file" id="file" accept=".mp3,.wav,.flac,.m4a,.aac,.ogg,.aif,.aiff">
       <strong>Drop a song here</strong>
@@ -64,6 +90,15 @@
           </div>
           <div id="strip" title="Click a chord to jump to it"><div id="stripInner"></div></div>
         </div>
+        <details id="chordOptions">
+          <summary>Detection options</summary>
+          <div class="row">
+            <label>Chords <select id="chDetail"><option value="full">With 7ths and sus4</option><option value="simple">Only major and minor</option></select></label>
+            <label>Changes <select id="chChanges"><option value="few">Fewer</option><option value="normal">Normal</option><option value="many">More</option></select></label>
+            <label>Tempo <select id="chTempo"><option value="auto">Automatic</option><option value="half">Half</option><option value="double">Double</option></select></label>
+            <button id="chGo">Detect again</button>
+          </div>
+        </details>
       </div>
       <div id="lanes"></div>
 
@@ -89,7 +124,7 @@
       <div class="panel">
         <h3>Download</h3>
         <div class="row">
-          <label>Format <select id="fmt"><option value="wav">WAV 24-bit</option><option value="mp3">MP3 320k</option></select></label>
+          <label>Format <select id="fmt"><option value="wav">WAV 24-bit</option><option value="wav32">WAV 32-bit float</option><option value="flac">FLAC 24-bit</option><option value="mp3">MP3 320k</option></select></label>
           <label><input type="checkbox" id="applySpeed" checked> Apply varispeed</label>
           <button id="dlMix">Current mix</button>
           <button id="dlZip">All stems (ZIP)</button>
@@ -128,6 +163,9 @@
               <select id="lyLang" aria-label="Language of the song">
                 <option value="auto">Auto language</option><option value="es">Spanish</option><option value="en">English</option><option value="pt">Portuguese</option><option value="fr">French</option><option value="it">Italian</option><option value="de">German</option><option value="ca">Catalan</option><option value="nl">Dutch</option><option value="pl">Polish</option><option value="ru">Russian</option><option value="ja">Japanese</option><option value="ko">Korean</option><option value="zh">Chinese</option>
               </select>
+              <select id="lyQuality" aria-label="Transcription quality">
+                <option value="fast">Fast</option><option value="balanced" selected>Balanced</option><option value="best">Best</option>
+              </select>
               <span id="lyState" role="status"></span>
             </div>
             <progress id="lyBar" aria-label="Lyrics progress" hidden></progress>
@@ -145,6 +183,12 @@
       </aside>
     </div>
   </section>
+  <dialog id="again" aria-labelledby="againTitle">
+    <h2 id="againTitle">Split again</h2>
+    <p class="hint">Replaces the stems of <strong id="againSong"></strong>. The current ones stay until the new ones are ready. Lyrics and notes are kept.</p>
+    <div id="splitAgain"></div>
+    <div class="row"><button class="primary" id="againGo">Split again</button><button id="againCancel">Cancel</button></div>
+  </dialog>
   <p id="message" role="alert" hidden></p>
 </main>
 <script src="app.js"></script>

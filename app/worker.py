@@ -3,8 +3,8 @@
 A native crash in the GPU libraries ends the whole process and cannot be caught
 in Python. Here it only ends the child; the web server stays up and retries.
 
-Child:  python -m app.worker gpu | split FOLDER MODE SOURCE | analyze FOLDER TUNING STEM...
-        | lyrics FOLDER LANGUAGE
+Child:  python -m app.worker gpu | split FOLDER SETTINGS SOURCE | analyze FOLDER TUNING OPTIONS STEM...
+        | lyrics FOLDER LANGUAGE OPTIONS       (settings and options are JSON)
 """
 import json
 import subprocess
@@ -71,14 +71,14 @@ def send(**message):
     print(MARK + json.dumps(message), flush=True)
 
 
-def split(folder, mode, source):
+def split(folder, settings, source):
     import time
 
     import soundfile as sf
 
     from . import audio, separation
 
-    folder = Path(folder)
+    folder, settings = Path(folder), json.loads(settings)
     send(step="Reading audio")
     mix = audio.decode(folder / source)
     send(step="Loading AI model")
@@ -89,38 +89,47 @@ def split(folder, mode, source):
         files += 1
         send(step="Downloading AI model" + (f" (file {files})" if files > 1 else ""))
 
-    separation.load(mode, download_started, lambda p: send(progress=round(p, 3)))
+    separation.load(settings, download_started, lambda p: send(progress=round(p, 3)))
     send(step="Splitting on GPU")
     start = time.time()
-    stems = separation.split(mix, mode, lambda p: send(progress=round(p, 3)))
+    try:
+        stems = separation.split(mix, settings, lambda p: send(progress=round(p, 3)))
+    except RuntimeError as e:
+        if "out of memory" not in str(e).lower():
+            raise
+        raise RuntimeError("The graphics card ran out of memory. Close other programs that use it, "
+                           "or choose a faster quality.") from e
     seconds = round(time.time() - start, 1)
     send(step="Detecting tuning")
     tuning = audio.detect_tuning(stems)
     send(step="Saving stems")
     for i, (name, x) in enumerate(zip(stems, audio.fit(list(stems.values())))):
         send(progress=round(i / len(stems), 3))
-        sf.write(folder / f"{name}.flac", x, audio.SR, subtype="PCM_24")
+        sf.write(folder / f"{name}.new", x, audio.SR, format="FLAC", subtype="PCM_24")
+    for name in stems:  # replace the stems of an earlier split only when all the new ones are complete
+        (folder / f"{name}.new").replace(folder / f"{name}.flac")
     return {"stems": list(stems), "tuning": tuning, "duration": len(mix) / audio.SR, "split_seconds": seconds}
 
 
-def analyze(folder, tuning, *stems):
+def analyze(folder, tuning, chosen, *stems):
     from . import analysis, audio
 
     return analysis.analyze({s: audio.read_stem(Path(folder) / f"{s}.flac") for s in stems},
-                            float(tuning) or None, lambda p: send(progress=p))
+                            float(tuning) or None, lambda p: send(progress=p), **json.loads(chosen))
 
 
-def lyrics(folder, language):
+def lyrics(folder, language, chosen):
     from . import lyrics as engine
 
     return engine.transcribe(Path(folder) / "vocals.flac", language,
-                             lambda s: send(step=s), lambda p: send(progress=round(p, 3)))
+                             lambda s: send(step=s), lambda p: send(progress=round(p, 3)), **json.loads(chosen))
 
 
 def gpu():
     from . import device
 
-    return device.name()
+    name = device.name()
+    return name and {"name": name, "kind": device.kind(), "memory_gb": round(device.total_memory_gb(), 1)}
 
 
 if __name__ == "__main__":

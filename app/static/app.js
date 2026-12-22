@@ -19,17 +19,79 @@ async function api(path, options) {
   }
   return r;
 }
+const store = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+const stored = key => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
 const guard = fn => async (...args) => { try { await fn(...args); } catch (e) { showMessage(e.message); } };
 
 // A share of 0 or nothing shows the moving "working" animation instead of an empty bar.
 function setBar(bar, share) { if (share) bar.value = share; else bar.removeAttribute('value'); }
+
+/* ---------- splitting options ---------- */
+const SETS = { 4: ['vocals', 'drums', 'bass'], 6: ['vocals', 'drums', 'bass', 'guitar', 'piano'], 2: ['vocals'] };
+const Split = (() => {
+  const saved = Object.assign({ set: '6', picks: SETS[6], quality: '', engine: 'roformer', overlap: 2, passes: 1 }, stored('split'));
+  const radio = name => document.querySelector(`[name=${name}]:checked`)?.value;
+  const boxes = [...document.querySelectorAll('#picks input')];
+  let speed = {}, seconds = 240;
+  function show() {
+    $('picks').hidden = radio('set') !== 'custom';
+    $('advanced').hidden = radio('quality') !== 'custom';
+    const s = speed[radio('quality')], many = seconds === 240 ? 'a 4-minute song' : 'this song';
+    $('estimate').textContent = s ? `About ${clock(s * seconds)} min for ${many} on this computer.` : '';
+  }
+  function choose(name, value) { const r = document.querySelector(`[name=${name}][value="${value}"]`); if (r) r.checked = true; }
+  function read() {
+    const set = radio('set'), picks = set === 'custom' ? boxes.filter(b => b.checked).map(b => b.value) : SETS[set];
+    return { set, picks, quality: radio('quality'), engine: $('engine').value, overlap: +$('overlap').value, passes: +$('passes').value };
+  }
+  $('split').addEventListener('change', () => { store('split', read()); show(); });
+  return {
+    init(status) {
+      speed = status.speed;
+      if (!radio('set')) {
+        choose('set', saved.set); choose('quality', saved.quality || status.recommended);
+        boxes.forEach(b => b.checked = saved.picks.includes(b.value));
+        $('engine').value = saved.engine; $('overlap').value = saved.overlap; $('passes').value = saved.passes;
+      }
+      show();
+    },
+    addTo(form) {
+      const o = read();
+      if (!o.picks.length) throw new Error('Choose at least one instrument.');
+      form.append('stems', o.picks.join(',')); form.append('quality', o.quality);
+      if (o.quality === 'custom') for (const k of ['engine', 'overlap', 'passes']) form.append(k, o[k]);
+    },
+    moveTo(place, length = 240) { $(place).append($('split')); seconds = length; show(); },
+  };
+})();
+async function loadStatus() {
+  const status = await (await api('status')).json();
+  $('gpu').textContent = status.gpu ? `GPU: ${status.gpu}` : 'No GPU found. Splitting is disabled.';
+  $('gpu').classList.toggle('bad', !status.gpu);
+  Split.init(status);
+}
+let againJob = null;
+function askAgain(j) {
+  againJob = j;
+  $('againSong').textContent = j.title;
+  Split.moveTo('splitAgain', j.duration);
+  $('again').showModal();
+}
+$('again').onclose = () => Split.moveTo('splitHome');
+$('againCancel').onclick = () => $('again').close();
+$('againGo').onclick = guard(async () => {
+  const form = new FormData();
+  try { Split.addTo(form); await api(`jobs/${againJob.id}/split`, { method: 'POST', body: form }); }
+  finally { $('again').close(); }
+  await refresh();
+});
 
 /* ---------- songs ---------- */
 let pollTimer, watching = null;
 
 const rows = new Map();        // song id -> its row, kept between refreshes so bars animate smoothly
 function songRow(job) {
-  const key = [job.status, job.title, job.error, job.bpm].join('|');
+  const key = [job.status, job.title, job.error, job.bpm, job.split_at, job.notice].join('|');
   let row = rows.get(job.id);
   if (row?.key !== key) { row = buildRow(job); row.key = key; rows.set(job.id, row); }
   if (row.bar) {
@@ -49,7 +111,7 @@ function buildRow(job) {
     small = document.createElement('small');
     note.append(small);
     if (job.status === 'done')
-      small.textContent = `${job.stems.length} stems, ${clock(job.duration)}, ${job.bpm ? Math.round(job.bpm) + ' BPM, ' : ''}split in ${Math.round(job.split_seconds)} s`;
+      small.textContent = `${job.stems.length} stems, ${clock(job.duration)}, ${job.bpm ? Math.round(job.bpm) + ' BPM, ' : ''}split in ${Math.round(job.split_seconds)} s${job.split ? `, ${job.split.quality} quality` : ', older AI model'}`;
     else {
       bar = document.createElement('progress');
       bar.setAttribute('aria-label', `Progress of ${job.title}`);
@@ -57,12 +119,20 @@ function buildRow(job) {
     }
   }
   info.append(note);
+  if (job.notice) {
+    const failed = document.createElement('div');
+    failed.className = 'error'; failed.textContent = job.notice;
+    info.append(failed);
+  }
   li.append(info);
   if (job.status === 'done') {
     const open = document.createElement('button');
     open.textContent = 'Open mixer';
     open.onclick = guard(() => openJob(job));
-    li.append(open);
+    const again = document.createElement('button');
+    again.textContent = 'Split again';
+    again.onclick = () => askAgain(job);
+    li.append(open, again);
   }
   if (job.status === 'error') {
     const again = document.createElement('button');
@@ -95,6 +165,7 @@ async function refresh() {
   const mine = jobs.find(j => j.id === watching);
   if (mine && mine.status === 'done') {
     watching = null;
+    loadStatus().catch(() => {});                              // the time estimates have changed
     if (!$('home').hidden) openJob(mine).catch(e => showMessage(e.message));
   }
   if (jobs.some(j => j.status === 'queued' || j.status === 'working'))
@@ -104,7 +175,7 @@ async function refresh() {
 async function submit(path, field, value) {
   const form = new FormData();
   form.append(field, value);
-  form.append('mode', document.querySelector('[name=mode]:checked').value);
+  Split.addTo(form);
   $('sending').hidden = false; setBar($('sendingBar'), 0);
   try { watching = (await send(path, form, share => setBar($('sendingBar'), share))).id; }
   finally { $('sending').hidden = true; }
@@ -284,7 +355,7 @@ async function loadMusic(j, token) {
   music = null; chordEls = []; shownChord = -1;
   $('music').hidden = false; $('musicBody').hidden = true; $('musicNote').hidden = false;
   $('musicNote').textContent = 'Detecting chords and BPM…';
-  $('musicBar').hidden = false; setBar($('musicBar'), 0);
+  $('musicBar').hidden = false; setBar($('musicBar'), 0); $('chordOptions').hidden = true;
   let r;
   while ((r = await (await api(`jobs/${j.id}/analysis`)).json()).state === 'pending') {
     setBar($('musicBar'), r.progress);
@@ -293,6 +364,9 @@ async function loadMusic(j, token) {
   }
   if (token !== openToken) return;
   $('musicBar').hidden = true;
+  const used = j.chords || { detail: 'full', changes: 'normal', tempo: 'auto' };
+  $('chDetail').value = used.detail; $('chChanges').value = used.changes; $('chTempo').value = used.tempo;
+  $('chordOptions').hidden = false;
   if (r.state !== 'done') { $('musicNote').textContent = 'Chords and BPM could not be detected for this song.'; return; }
   music = r; shownShift = semitones();
   chordEls = r.chords.map(c => {
@@ -306,6 +380,13 @@ async function loadMusic(j, token) {
   $('musicNote').hidden = true; $('musicBody').hidden = false;
   draw();
 }
+$('chGo').onclick = guard(async () => {
+  const form = new FormData(), chosen = { detail: $('chDetail').value, changes: $('chChanges').value, tempo: $('chTempo').value };
+  for (const k in chosen) form.append(k, chosen[k]);
+  await api(`jobs/${job.id}/analysis`, { method: 'POST', body: form });
+  job.chords = chosen;
+  await loadMusic(job, openToken);
+});
 function drawMusic(pos) {
   if (!music) return;
   const shift = semitones();
@@ -412,7 +493,7 @@ async function openJob(j) {
   setBar($('loadingBar'), 0);
   try {
     buffers = await Promise.all(j.stems.map(async s => {
-      const data = await (await api(`jobs/${j.id}/stems/${s}`)).arrayBuffer();
+      const data = await (await api(`jobs/${j.id}/stems/${s}?v=${j.split_at || 0}`)).arrayBuffer();
       step();
       const buffer = await ctx.decodeAudioData(data);
       step();
@@ -500,8 +581,6 @@ let resizeTimer;
 addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => lanes.forEach(drawWave), 150); });
 
 guard(async () => {
-  const { gpu } = await (await api('status')).json();
-  $('gpu').textContent = gpu ? `GPU: ${gpu}` : 'No GPU found. Splitting is disabled.';
-  $('gpu').classList.toggle('bad', !gpu);
+  await loadStatus();
   await refresh();
 })();

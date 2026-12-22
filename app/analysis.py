@@ -25,14 +25,14 @@ QUALITIES = {
 STATES = [(root, q) for q in QUALITIES for root in range(12)]
 BASS_WEIGHT = 0.25
 KEY_WEIGHT = 0.06
-SWITCH_COST = 0.12
+SWITCH_COST = {"few": 0.22, "normal": 0.12, "many": 0.06}
 
 
 def mono(x):
     return librosa.resample(x.mean(axis=1), orig_sr=audio.SR, target_sr=SR, res_type="soxr_hq")
 
 
-def track_beats(stems):
+def track_beats(stems, tempo="auto"):
     """Beat times in seconds. Empty if there is no clear pulse."""
     envelope = librosa.onset.onset_strength(y=mono(sum(stems.values())), sr=SR, hop_length=HOP)
     if envelope.max() <= 0:
@@ -40,6 +40,7 @@ def track_beats(stems):
     if "drums" in stems:  # raw strengths, so sections without drums fall back to the full mix
         envelope = envelope + librosa.onset.onset_strength(y=mono(stems["drums"]), sr=SR, hop_length=HOP)
     bpm = float(np.squeeze(librosa.feature.tempo(onset_envelope=envelope, sr=SR, hop_length=HOP)))
+    bpm *= {"half": 0.5, "auto": 1, "double": 2}[tempo]
     beats = beat_path(envelope, 60 * SR / HOP / bpm)
     return librosa.frames_to_time(beats, sr=SR, hop_length=HOP) if len(beats) >= 8 else np.array([])
 
@@ -98,7 +99,7 @@ def scale_of(harmony):
     return set((major + tonic) % 12), tonic
 
 
-def track_chords(stems, tuning_hz, beats, duration):
+def track_chords(stems, tuning_hz, beats, duration, detail="full", changes="normal"):
     """List of (start, end, root 0-11 or None, quality)."""
     pitched = [k for k in stems if k not in ("drums", "vocals")]
     chordal = [k for k in pitched if k != "bass"] or pitched
@@ -119,20 +120,23 @@ def track_chords(stems, tuning_hz, beats, duration):
     compact /= np.linalg.norm(compact, axis=1, keepdims=True) + 1e-9
     bass = bass / (bass.sum(axis=1, keepdims=True) + 1e-9)
 
+    cost = SWITCH_COST[changes]
     scores = np.zeros((len(harmony), len(STATES)))
     for s, (root, q) in enumerate(STATES):
         notes, handicap = QUALITIES[q]
         pcs = [(root + n) % 12 for n in notes]
         diatonic = KEY_WEIGHT if set(pcs) <= scale else 0
         scores[:, s] = compact[:, pcs].sum(axis=1) / np.sqrt(len(pcs)) + BASS_WEIGHT * bass[:, root] + diatonic - handicap
+        if detail == "simple" and q not in ("", "m"):
+            scores[:, s] = -np.inf
 
-    # Viterbi: staying on a chord is free, changing costs SWITCH_COST.
+    # Viterbi: staying on a chord is free, changing has a cost.
     best, back = scores[0].copy(), []
     for row in scores[1:]:
         top = int(best.argmax())
-        change = best[top] - SWITCH_COST > best
+        change = best[top] - cost > best
         back.append(np.where(change, top, np.arange(len(STATES))))
-        best = np.where(change, best[top] - SWITCH_COST, best) + row
+        best = np.where(change, best[top] - cost, best) + row
     path = [int(best.argmax())]
     for pointers in reversed(back):
         path.append(int(pointers[path[-1]]))
@@ -148,17 +152,17 @@ def track_chords(stems, tuning_hz, beats, duration):
     return merged, tonic
 
 
-def analyze(stems, tuning_hz, on_progress=lambda p: None):
+def analyze(stems, tuning_hz, on_progress=lambda p: None, detail="full", changes="normal", tempo="auto"):
     duration = len(next(iter(stems.values()))) / audio.SR
     on_progress(0.2)  # reading the stems is the first part
-    beats = track_beats(stems)
+    beats = track_beats(stems, tempo)
     on_progress(0.5)
-    chords, tonic = track_chords(stems, tuning_hz, beats, duration)
-    tempo = local_tempo(beats) if len(beats) else np.array([])
+    chords, tonic = track_chords(stems, tuning_hz, beats, duration, detail, changes)
+    speeds = local_tempo(beats) if len(beats) else np.array([])
     return {
-        "bpm": round(float(np.median(tempo)), 1) if len(tempo) else None,
+        "bpm": round(float(np.median(speeds)), 1) if len(speeds) else None,
         "beats": [round(float(b), 3) for b in beats],
-        "tempo": [round(float(t), 1) for t in tempo],
+        "tempo": [round(float(t), 1) for t in speeds],
         "flats": tonic in (5, 10, 3, 8, 1),
         "chords": [{"start": round(float(a), 3), "end": round(float(b), 3), "root": r, "quality": q}
                    for a, b, r, q in chords],
