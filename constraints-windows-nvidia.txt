@@ -1,3 +1,0 @@
-# Stops pip from swapping the NVIDIA GPU build of torch for the CPU one. Matches +cu130 and +cu126.
-torch==2.14.1
-torchvision==0.29.1

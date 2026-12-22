@@ -1,5 +1,6 @@
 """Splitting a song into instruments on the GPU. Never falls back to the CPU."""
 import logging
+import sys
 from types import SimpleNamespace
 
 import numpy as np
@@ -25,6 +26,13 @@ class NoGpuError(RuntimeError):
     pass
 
 
+def skip_diffq():
+    """The engine imports diffq, which only compressed models need. We use none, it has a noncommercial
+    license and needs a compiler on some systems, so give the engine an empty stand-in."""
+    names = ("DiffQuantizer", "UniformQuantizer", "restore_quantized_state")
+    sys.modules["diffq"] = SimpleNamespace(**dict.fromkeys(names))
+
+
 def model_for(settings):
     if settings["engine"] == "roformer":
         return "roformer"
@@ -39,6 +47,7 @@ def load(settings, on_download_start=lambda: None, on_download=lambda p: None, f
     model, overlap = model_for(settings), settings["overlap"]
     key = (model, overlap, settings["passes"], full_precision)
     if _loaded != key:
+        skip_diffq()
         from audio_separator.separator import Separator, separator as engine
 
         engine.tqdm = progress.reporter(on_download, on_download_start, minimum=2**20)

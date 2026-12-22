@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import audio, lyrics, options, worker, youtube
+from . import audio, lyrics, options, storage, updates, worker, youtube
 from .paths import DATA
 
 EXTENSIONS = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".aif", ".aiff"}
@@ -178,6 +178,49 @@ def get_job(job_id, done=False):
 def status():
     return {"gpu": gpu and gpu["name"], "recommended": options.RECOMMENDED,
             "speed": options.seconds_per_second(list(jobs.values()))}
+
+
+class Settings(BaseModel):
+    auto_update: bool
+
+
+@app.get("/api/settings")
+def read_settings():
+    return {"version": updates.VERSION, **updates.settings()}
+
+
+@app.put("/api/settings")
+def write_settings(values: Settings):
+    updates.save(**values.model_dump())
+    return {"ok": True}
+
+
+@app.get("/api/update")
+def check_for_update():
+    try:
+        return updates.check()
+    except updates.UpdateError as e:
+        raise HTTPException(502, str(e))
+
+
+@app.get("/api/storage")
+def read_storage():
+    return storage.report()
+
+
+class Cleaning(BaseModel):
+    items: list[str]
+
+
+@app.post("/api/storage/clean")
+def clean_storage(chosen: Cleaning):
+    if any(i not in ("unused", "leftovers") and i not in storage.KNOWN for i in chosen.items):
+        raise HTTPException(400, "Unknown item")
+    with lock:  # holding it keeps new work from being queued meanwhile
+        if busy or any(j["status"] in ("queued", "working") or j.get("lyrics", {}).get("state") in ("queued", "working")
+                       for j in jobs.values()):
+            raise HTTPException(409, "Wait until the songs in progress have finished")
+        return {"freed": storage.clean(chosen.items)}
 
 
 @app.get("/api/jobs")

@@ -40,6 +40,29 @@ jobs:
           done
           cat ~/Library/Application\ Support/SgtSplitter/setup.log
           exit 1
+  first-start-linux:  # no GPU here either: this proves the installation only
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+      - name: First start on Linux with the NVIDIA packages
+        env:
+          SGT_SPLITTER_NO_BROWSER: "1"
+          SGT_SPLITTER_GPU: cu130
+          SGT_SPLITTER_HOME: ${{ runner.temp }}/sgt
+        run: |
+          tar xzf Sgt-Splitter-Linux.tar.gz
+          ./Sgt-Splitter &
+          for i in $(seq 1200); do
+            curl -sf http://127.0.0.1:8000/api/status && exit 0
+            kill -0 $! || break
+            sleep 1
+          done
+          cat "$SGT_SPLITTER_HOME/setup.log"
+          exit 1
   install-windows-nvidia:  # these machines have no GPU, so this proves the installation only
     needs: build
     runs-on: windows-latest
@@ -67,7 +90,7 @@ jobs:
           cat "$SGT_SPLITTER_HOME/setup.log"
           exit 1
   publish:
-    needs: [first-start-mac, install-windows-nvidia]
+    needs: [first-start-mac, first-start-linux, install-windows-nvidia]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -7,8 +7,15 @@ Get the file for your computer from the Releases page. Nothing else is needed: t
 
 - **Windows 11 with an NVIDIA or AMD graphics card:** `Sgt-Splitter-Windows.exe`. It is not signed, so Windows may warn: choose *More info*, then *Run anyway*. It detects the card by itself. Needs about 20 GB free and a recent driver: AMD 26.2.2 or newer, NVIDIA 580 or newer (560 is enough for cards before the RTX 50 series).
 - **Mac with an M-series processor:** `Sgt-Splitter-Mac.zip`. Unzip and open `Sgt-Splitter`. It is not notarized, so macOS blocks it the first time: allow it in *System Settings > Privacy & Security > Open Anyway*.
+- **64-bit Linux with an NVIDIA or AMD graphics card:** `Sgt-Splitter-Linux.tar.gz`. Extract it and run `./Sgt-Splitter` in a terminal. NVIDIA needs the proprietary driver, 580 or newer (560 for cards before the RTX 50 series). AMD needs a recent kernel, your user in the `render` and `video` groups, and about 16 GB of disk space. Installation is tested, but no song has been split on a Linux graphics card yet.
 
-Keep the window that opens; closing it quits the app. Songs, models and the installation live in `%LOCALAPPDATA%\SgtSplitter` on Windows and `~/Library/Application Support/SgtSplitter` on a Mac. Delete that folder to uninstall, after saving any songs you want to keep.
+Keep the window that opens; closing it quits the app. Songs, models and the installation live in `%LOCALAPPDATA%\SgtSplitter` on Windows `~/Library/Application Support/SgtSplitter` on a Mac and `~/.local/share/SgtSplitter` on Linux. Delete that folder to uninstall, after saving any songs you want to keep.
+
+### Updates
+From version 1.2.0 on, the app looks for a newer version on GitHub each time it starts, checks the file against its published checksum and replaces itself before opening. Songs, lyrics and notes are not touched. Turn it off in **Settings**, or set `SGT_SPLITTER_NO_UPDATE=1`. If anything fails, the current version keeps working. Older versions need one last manual download.
+
+### Free up space
+**Settings > Storage** shows what each AI model takes and deletes the ones you choose; they download again when needed. It also removes models of earlier versions and temporary files. Songs, lyrics and notes are never deleted there.
 
 ## Run from source
 

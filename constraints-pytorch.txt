@@ -1,0 +1,4 @@
+# Stops pip from swapping the GPU build of torch for the CPU one: NVIDIA on Windows and Linux, AMD on Linux.
+# Matches +cu130, +cu126 and +rocm7.2.
+torch==2.14.1
+torchvision==0.29.1

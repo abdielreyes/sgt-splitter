@@ -58,6 +58,11 @@ var platforms = map[string]platform{
 		uvHash: "9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1",
 		python: "bin/python", bin: "bin",
 	},
+	"linux/amd64": {
+		uvFile: "uv-x86_64-unknown-linux-gnu.tar.gz",
+		uvHash: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9",
+		python: "bin/python", bin: "bin",
+	},
 }
 
 // A backend is the build of PyTorch for one kind of GPU. Keep in step with setup.ps1 and setup.sh.
@@ -70,12 +75,13 @@ type backend struct {
 
 const amd = "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/"
 
-func nvidia(cuda string) backend {
+// official returns one of the builds that PyTorch publishes: "cu130", "cu126", "rocm7.2".
+func official(build string, mb int64) backend {
 	return backend{
-		args: []string{"torch==2.14.1+" + cuda, "torchvision==0.29.1+" + cuda,
-			"--index", "https://download.pytorch.org/whl/" + cuda, "--index-strategy", "unsafe-best-match"},
-		constraints: "constraints-windows-nvidia.txt",
-		mb:          9000,
+		args: []string{"torch==2.14.1+" + build, "torchvision==0.29.1+" + build,
+			"--index", "https://download.pytorch.org/whl/" + build, "--index-strategy", "unsafe-best-match"},
+		constraints: "constraints-pytorch.txt",
+		mb:          mb,
 	}
 }
 
@@ -92,8 +98,9 @@ var backends = map[string]backend{
 		},
 		byPip: true, constraints: "constraints-windows-amd.txt", mb: 9000,
 	},
-	"cu130": nvidia("cu130"),
-	"cu126": nvidia("cu126"),
+	"rocm":  official("rocm7.2", 45000), // AMD on Linux. From 7.14 on it needs packages that uv rejects and far more space
+	"cu130": official("cu130", 9000),
+	"cu126": official("cu126", 9000),
 	"apple": {args: []string{"torch>=2.13,<3"}, mb: 500},
 }
 
@@ -158,6 +165,13 @@ func homeDir() (string, error) {
 			return filepath.Join(base, "SgtSplitter"), nil
 		}
 	}
+	if runtime.GOOS == "linux" {
+		if base := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(base) {
+			return filepath.Join(base, "SgtSplitter"), nil
+		}
+		base, err := os.UserHomeDir()
+		return filepath.Join(base, ".local", "share", "SgtSplitter"), err
+	}
 	base, err := os.UserConfigDir() // ~/Library/Application Support on a Mac
 	return filepath.Join(base, "SgtSplitter"), err
 }
@@ -166,10 +180,15 @@ func openBrowser(url string) {
 	if os.Getenv("SGT_SPLITTER_NO_BROWSER") != "" {
 		return
 	}
-	if runtime.GOOS == "windows" {
+	switch runtime.GOOS {
+	case "windows":
 		exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
-	} else {
+	case "darwin":
 		exec.Command("open", url).Start()
+	default:
+		if exec.Command("xdg-open", url).Start() != nil {
+			fmt.Println("Open this address in your browser:", url)
+		}
 	}
 }
 
@@ -269,7 +288,7 @@ func (in *installer) env() []string {
 
 // appEnv leaves out the temporary folder of the installation, which is gone by then.
 func (in *installer) appEnv() []string {
-	return append(os.Environ(), "SGT_SPLITTER_HOME="+in.home, in.searchPath())
+	return append(os.Environ(), "SGT_SPLITTER_HOME="+in.home, "SGT_SPLITTER_VERSION="+version, in.searchPath())
 }
 
 func (in *installer) run(name string, args ...string) error {
@@ -344,30 +363,38 @@ func (in *installer) downloadUV() error {
 	if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != in.uvHash {
 		return errors.New("the downloaded file is damaged or not the expected one")
 	}
-	target := in.path("bin", "uv"+in.exe)
-	if strings.HasSuffix(in.uvFile, ".zip") {
+	program, err := extract(data, in.uvFile, "uv"+in.exe)
+	if err != nil {
+		return err
+	}
+	return writeFile(in.path("bin", "uv"+in.exe), bytes.NewReader(program), 0o755)
+}
+
+// extract returns one program from a .zip or .tar.gz archive.
+func extract(data []byte, archive, program string) ([]byte, error) {
+	if strings.HasSuffix(archive, ".zip") {
 		z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 		if err != nil {
-			return err
+			return nil, err
 		}
-		f, err := z.Open("uv.exe")
+		f, err := z.Open(program)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		defer f.Close()
-		return writeFile(target, f, 0o755)
+		return io.ReadAll(f)
 	}
 	gz, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for t := tar.NewReader(gz); ; {
 		h, err := t.Next()
 		if err != nil {
-			return err // includes reaching the end without finding uv
+			return nil, err // includes reaching the end without finding it
 		}
-		if filepath.Base(h.Name) == "uv" && h.Typeflag == tar.TypeReg {
-			return writeFile(target, t, 0o755)
+		if filepath.Base(h.Name) == program && h.Typeflag == tar.TypeReg {
+			return io.ReadAll(t)
 		}
 	}
 }
@@ -390,24 +417,27 @@ func chooseNvidia(line string) (string, error) {
 	case driver >= 560 && capability < 10:
 		return "cu126", nil
 	}
-	return "", fmt.Errorf("the NVIDIA driver (%s) is too old. Update it from nvidia.com and start again", fields[0])
+	return "", fmt.Errorf("the NVIDIA driver (%s) is too old. Update it and start again", fields[0])
 }
 
 // detect names the backend for this computer's GPU. SGT_SPLITTER_GPU overrides it.
 func detect() (string, error) {
 	if name := os.Getenv("SGT_SPLITTER_GPU"); name != "" {
 		if _, ok := backends[name]; !ok {
-			return "", fmt.Errorf("SGT_SPLITTER_GPU must be amd, cu130, cu126 or apple, not %q", name)
+			return "", fmt.Errorf("SGT_SPLITTER_GPU must be amd, rocm, cu130, cu126 or apple, not %q", name)
 		}
 		return name, nil
 	}
-	if runtime.GOOS != "windows" {
+	if runtime.GOOS == "darwin" {
 		return "apple", nil // every Mac this build runs on has an Apple GPU
 	}
 	// NVIDIA first: many of those computers also have a small AMD GPU inside the processor.
 	out, err := exec.Command("nvidia-smi", "--query-gpu=driver_version,compute_cap", "--format=csv,noheader").Output()
 	if line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n"); err == nil && line != "" {
 		return chooseNvidia(line)
+	}
+	if runtime.GOOS == "linux" {
+		return detectLinux("/")
 	}
 	out, err = exec.Command("powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_VideoController).Name").Output()
 	names := strings.Join(strings.Fields(string(out)), " ")
@@ -418,6 +448,31 @@ func detect() (string, error) {
 		return "", fmt.Errorf("an AMD or NVIDIA graphics card is needed, and this computer has: %s", names)
 	}
 	return "amd", nil
+}
+
+// detectLinux looks for a card when nvidia-smi has not answered.
+func detectLinux(root string) (string, error) {
+	vendors := ""
+	cards, _ := filepath.Glob(filepath.Join(root, "sys/class/drm/card*/device/vendor"))
+	for _, c := range cards {
+		v, _ := os.ReadFile(c)
+		vendors += string(v)
+	}
+	if strings.Contains(vendors, "0x10de") {
+		return "", errors.New("the NVIDIA driver is missing or not running. Install your distribution's proprietary NVIDIA driver, restart and try again")
+	}
+	if !strings.Contains(vendors, "0x1002") {
+		return "", errors.New("an AMD or NVIDIA graphics card is needed, and none was found")
+	}
+	kfd, err := os.OpenFile(filepath.Join(root, "dev/kfd"), os.O_RDWR, 0)
+	if errors.Is(err, fs.ErrPermission) {
+		return "", errors.New("your user may not use the AMD graphics card for computing. Run: sudo usermod -aG render,video $USER\nThen restart the computer and try again")
+	}
+	if err != nil {
+		return "", errors.New("the AMD graphics driver does not offer computing (/dev/kfd is missing). Update your Linux kernel and try again")
+	}
+	kfd.Close()
+	return "rocm", nil
 }
 
 func (in *installer) install() error {
@@ -432,6 +487,7 @@ func (in *installer) install() error {
 			if in.gpu, err = detect(); err != nil {
 				return err
 			}
+			os.Remove(in.path("installed-gpu"))
 			if err := os.WriteFile(in.path("gpu"), []byte(in.gpu), 0o644); err != nil {
 				return err
 			}
@@ -445,13 +501,19 @@ func (in *installer) install() error {
 		}},
 		{"Installing GPU support (the largest download)", func() error {
 			b := backends[in.gpu]
+			var err error
 			if b.byPip {
-				return in.watch(b.mb, python, append([]string{"-m", "pip", "install"}, b.args...)...)
+				err = in.watch(b.mb, python, append([]string{"-m", "pip", "install"}, b.args...)...)
+			} else {
+				err = in.installPackages(b.mb, b.args...)
 			}
-			return in.installPackages(b.mb, b.args...)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(in.path("installed-gpu"), []byte(in.gpuFingerprint()), 0o644)
 		}},
 		{"Installing the AI and audio tools", func() error {
-			args := []string{"-r", "requirements.txt", "imageio-ffmpeg", "deno"}
+			args := []string{"-r", "requirements.txt", "imageio-ffmpeg", "deno", "--overrides", "overrides.txt"}
 			if c := backends[in.gpu].constraints; c != "" {
 				args = append(args, "-c", c)
 			}
@@ -465,6 +527,9 @@ func (in *installer) install() error {
 			return os.RemoveAll(in.path("cache")) // several GB that are no longer needed
 		}},
 	}
+	if done, _ := os.ReadFile(in.path("installed-gpu")); string(done) == in.gpuFingerprint() {
+		steps = steps[3:] // Python and PyTorch are already right: only the rest changed
+	}
 	in.p.Lock()
 	in.p.Steps = len(steps)
 	in.p.Unlock()
@@ -475,6 +540,13 @@ func (in *installer) install() error {
 		}
 	}
 	return nil
+}
+
+// gpuFingerprint changes when an update needs another Python or PyTorch, the large part.
+func (in *installer) gpuFingerprint() string {
+	h := sha256.New()
+	fmt.Fprint(h, uvVersion, in.gpu, backends[in.gpu].args)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // fingerprint changes when an update needs different packages.
@@ -509,6 +581,16 @@ func start() error {
 
 	home, err := homeDir()
 	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		return err
+	}
+	listener.Close() // the new version, if any, needs the port
+	if updated, err := update(home); updated {
+		return err
+	}
+	if listener, err = net.Listen("tcp", "127.0.0.1:"+port); err != nil {
 		return err
 	}
 	in := &installer{platform: pl, home: home, p: &progress{}}
@@ -549,6 +631,8 @@ func start() error {
 			server.Close()
 		}
 	} else {
+		// Installations from before v1.2 lack this file.
+		os.WriteFile(in.path("installed-gpu"), []byte(in.gpuFingerprint()), 0o644)
 		listener.Close()
 		go func() {
 			for i := 0; i < 120 && !appRunning(url); i++ {
@@ -567,6 +651,10 @@ func start() error {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--version" {
+		fmt.Println(version)
+		return
+	}
 	if err := start(); err != nil {
 		fmt.Fprintln(os.Stderr, "\nSgt. Splitter stopped:", err)
 		if os.Getenv("SGT_SPLITTER_NO_BROWSER") == "" {

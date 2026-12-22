@@ -11,6 +11,7 @@
 <header>
   <h1>Sgt. Splitter<small>'s Lonely Stems Club Band</small></h1>
   <span id="gpu">Checking GPU…</span>
+  <button id="settingsOpen">Settings</button>
 </header>
 <main>
   <section id="home">
@@ -189,9 +190,22 @@
     <div id="splitAgain"></div>
     <div class="row"><button class="primary" id="againGo">Split again</button><button id="againCancel">Cancel</button></div>
   </dialog>
+  <dialog id="settings" aria-labelledby="settingsTitle">
+    <h2 id="settingsTitle">Settings</h2>
+    <h3>Updates</h3>
+    <p id="version"></p>
+    <label id="autoBox"><input type="checkbox" id="autoUpdate"> Update automatically when the app starts</label>
+    <div class="row"><button id="updateCheck">Check now</button><span id="updateState" role="status"></span></div>
+    <h3>Storage</h3>
+    <p class="hint" id="space"></p>
+    <ul id="storage"></ul>
+    <div class="row"><button class="primary" id="clean" disabled>Free up space</button><span id="cleanState" role="status"></span></div>
+    <div class="row end"><button id="settingsClose">Close</button></div>
+  </dialog>
   <p id="message" role="alert" hidden></p>
 </main>
 <script src="app.js"></script>
 <script src="lyrics.js"></script>
+<script src="settings.js"></script>
 </body>
 </html>

@@ -173,3 +173,19 @@ def test_chords_can_be_detected_again(client):
     assert client.post(url, data={"detail": "simple", "tempo": "half"}).status_code == 200
     wait(lambda: client.get(url).json()["state"] == "done")
     assert client.calls.count("analyze") == 2
+
+
+def test_settings_are_remembered(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(main.updates, "FILE", tmp_path / "settings.json")
+    assert client.get("/api/settings").json()["auto_update"] is True
+    client.put("/api/settings", json={"auto_update": False})
+    assert client.get("/api/settings").json()["auto_update"] is False
+
+
+def test_cleaning_waits_for_songs_in_progress(client, monkeypatch):
+    monkeypatch.setattr(main.storage, "clean", lambda items: 5)
+    job_id = add_song(client)
+    assert client.post("/api/storage/clean", json={"items": ["nope"]}).status_code == 400
+    assert client.post("/api/storage/clean", json={"items": ["unused"]}).json() == {"freed": 5}
+    main.update(main.jobs[job_id], status="working")
+    assert client.post("/api/storage/clean", json={"items": ["unused"]}).status_code == 409

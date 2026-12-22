@@ -97,3 +97,6 @@ button progress { width:100px; height:5px; margin:4px 0 2px; }
 #chordOptions { margin-top:10px; } summary { cursor:pointer; color:var(--dim); font-size:13px; } #chordOptions .row { margin-top:8px; }
 dialog { color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:20px 24px; max-width:640px; width:calc(100vw - 32px); }
 dialog::backdrop { background:#000a; } dialog #split { margin-top:16px; }
+/* settings */
+#gpu { margin-left:auto; } #settings h3 { margin:18px 0 6px; } #settings p { margin:4px 0; } #settings .row { margin-top:10px; } .row.end { justify-content:flex-end; }
+#storage { list-style:none; margin:8px 0; padding:0; } #storage label { display:flex; gap:12px; align-items:center; padding:8px 0; border-top:1px solid var(--line); } #storage label span:first-of-type { flex:1; } #settings a { color:var(--accent); }

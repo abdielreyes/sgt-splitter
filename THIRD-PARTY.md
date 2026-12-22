@@ -9,7 +9,7 @@ Sgt. Splitter's own license ([LICENSE.md](LICENSE.md)) covers only the code in t
 | soxr | LGPL 2.1 or later | Allowed when used as an unmodified, replaceable library |
 | FFmpeg | GPL or LGPL, depending on the build | Allowed as a separate program; redistributing it carries GPL duties |
 | AMD ROCm, NVIDIA CUDA libraries | Their vendors' terms | Read them before redistributing |
-| **diffq** (required by audio-separator) | **CC BY-NC 4.0** | **Not allowed** |
+| diffq (requested by audio-separator, not used; only `setup.ps1` still installs it) | CC BY-NC 4.0 | Not allowed: leave it out |
 | **BS-Roformer SW model** | **No clear license; at least one project lists it as CC BY-NC-SA 4.0** | **Not cleared** |
 | **Demucs models** `htdemucs`, `htdemucs_6s` | **Unclear; the author says the 6-stem model is likely CC BY-NC** | **Not cleared** |
 | Whisper `large-v2` and `turbo` models | MIT | Allowed |

@@ -1,0 +1,3 @@
+# audio-separator asks for diffq, which needs a compiler on Mac and Linux. app/separation.py does without it.
+diffq ; sys_platform == "never"
+diffq-fixed ; sys_platform == "never"

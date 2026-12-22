@@ -27,7 +27,7 @@ if ($nvidia) {
     else { throw "The NVIDIA driver ($driver) is too old. Update it from nvidia.com and run this again." }
     & $py -m pip install "torch==2.14.1+$cuda" "torchvision==0.29.1+$cuda" --extra-index-url "https://download.pytorch.org/whl/$cuda"
     Assert-Ok 'PyTorch install'
-    $constraints = 'constraints-windows-nvidia.txt'
+    $constraints = 'constraints-pytorch.txt'
 }
 else {
     $base = 'https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1'
