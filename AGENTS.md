@@ -94,3 +94,7 @@ The launcher downloads a pinned, hash-checked `uv`, which installs Python 3.12 a
 - Build DOM with `textContent`, never `innerHTML`: titles and lyrics come from outside.
 - Interface text is English. Errors tell the user what to do next.
 - New heavy work: add a task in `worker.py`, queue it in `main.py`, and fake it in `tests/test_api.py`.
+
+## License
+
+PolyForm Noncommercial 1.0.0 (`LICENSE.md`); the owner keeps commercial rights and plans to use this code in a commercial product. So do not copy in third-party code under GPL, AGPL or noncommercial terms, and call this project "source-available", not "open source". Outside contributions need the contributor's agreement to commercial use before merging.

@@ -56,3 +56,8 @@ See [AGENTS.md](AGENTS.md) for the architecture, commands and known traps.
 
 ## Credits
 [python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator), [Demucs](https://github.com/facebookresearch/demucs), [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui), [Whisper](https://github.com/openai/whisper), FFmpeg.
+
+## License
+Free for noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You may use, change and share it for personal projects, study, research and other noncommercial purposes, keeping the license and its notice. Commercial use, including offering it as part of a paid product or service, needs separate permission from the author.
+
+This covers the code in this repository. The libraries and AI models it downloads have their own licenses.
