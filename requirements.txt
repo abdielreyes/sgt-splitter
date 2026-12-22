@@ -6,6 +6,14 @@ uvicorn
 python-multipart
 soxr
 openai-whisper
-yt-dlp[default]
+# yt-dlp[default] without mutagen, which is GPL and only needed to embed thumbnails
+yt-dlp
+yt-dlp-ejs
+brotli
+certifi
+pycryptodomex
+requests
+urllib3
+websockets
 pytest
 httpx

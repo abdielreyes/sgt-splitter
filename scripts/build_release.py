@@ -11,7 +11,7 @@ TARGETS = {("windows", "amd64"): "Sgt-Splitter-Windows.exe", ("darwin", "arm64")
 
 def main():
     version = sys.argv[1] if len(sys.argv) > 1 else "dev"
-    files = [ROOT / "requirements.txt", *ROOT.glob("constraints-*.txt")]
+    files = [ROOT / "requirements.txt", ROOT / "LICENSE.md", ROOT / "THIRD-PARTY.md", *ROOT.glob("constraints-*.txt")]
     files += [f for f in (ROOT / "app").rglob("*") if f.is_file() and "__pycache__" not in f.parts]
     with zipfile.ZipFile(ROOT / "launcher" / "payload.zip", "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(files):

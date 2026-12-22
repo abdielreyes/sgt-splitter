@@ -98,3 +98,5 @@ The launcher downloads a pinned, hash-checked `uv`, which installs Python 3.12 a
 ## License
 
 PolyForm Noncommercial 1.0.0 (`LICENSE.md`); the owner keeps commercial rights and plans to use this code in a commercial product. So do not copy in third-party code under GPL, AGPL or noncommercial terms, and call this project "source-available", not "open source". Outside contributions need the contributor's agreement to commercial use before merging.
+
+Dependencies are listed in `THIRD-PARTY.md`: update it when adding one, and check its license first. `diffq` and the Demucs models are not cleared for commercial use, so a commercial version needs another splitting engine or models.

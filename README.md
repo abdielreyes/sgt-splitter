@@ -29,8 +29,8 @@ Setup downloads several GB, and the AI models download on first use. Lyrics tran
 ## YouTube links
 Paste a link to a single video (up to 20 minutes). This needs Node.js or Deno installed. Only download music you have the right to use. If downloads stop working, YouTube has probably changed something; update with:
 ```
-.venv/bin/python -m pip install -U "yt-dlp[default]"              # Mac
-.\.venv\Scripts\python.exe -m pip install -U "yt-dlp[default]"    # Windows
+.venv/bin/python -m pip install -U yt-dlp yt-dlp-ejs              # Mac
+.\.venv\Scripts\python.exe -m pip install -U yt-dlp yt-dlp-ejs    # Windows
 ```
 
 **"YouTube is blocking anonymous downloads"**: turn off any VPN and try again later. If it persists, you can use your own YouTube session:
@@ -60,4 +60,4 @@ See [AGENTS.md](AGENTS.md) for the architecture, commands and known traps.
 ## License
 Free for noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You may use, change and share it for personal projects, study, research and other noncommercial purposes, keeping the license and its notice. Commercial use, including offering it as part of a paid product or service, needs separate permission from the author.
 
-This covers the code in this repository. The libraries and AI models it downloads have their own licenses.
+This covers the code in this repository. The libraries and AI models it downloads have their own licenses, some of them noncommercial: see [THIRD-PARTY.md](THIRD-PARTY.md).
