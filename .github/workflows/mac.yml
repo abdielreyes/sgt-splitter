@@ -1,0 +1,36 @@
+# Installs and tests on Apple Silicon. Docs-only changes are skipped: Mac minutes are expensive on private repos.
+name: Mac
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install with setup.sh
+        run: SKIP_GPU_CHECK=1 ./setup.sh
+      - name: Unit tests
+        run: .venv/bin/python -m pytest -q
+      - name: Server starts
+        run: |
+          .venv/bin/python -m uvicorn app.main:app --port 8000 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:8000/api/status && exit 0; sleep 1; done; exit 1
+      - name: Split on the Apple GPU
+        run: |
+          ffmpeg -v error -f lavfi -i "sine=220:d=8" -ac 2 tone.wav
+          .venv/bin/python -m scripts.check_gpu tone.wav 6
+      - name: Lyrics on the Apple GPU (small model)
+        if: ${{ !cancelled() }}
+        run: |
+          say -o voice.aiff "Hello world. This is a song about the ocean and the sun."
+          .venv/bin/python -m scripts.check_lyrics voice.aiff tiny | tee lyrics.txt
+          grep -qi ocean lyrics.txt

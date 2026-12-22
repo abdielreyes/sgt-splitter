@@ -1,0 +1,11 @@
+# Torch is installed by setup.ps1 (AMD ROCm build) or setup.sh (Apple build). Do not add it here.
+audio-separator[cpu]==0.49.1
+audioread  # imported by audio-separator but not declared by it
+fastapi
+uvicorn
+python-multipart
+soxr
+openai-whisper
+yt-dlp[default]
+pytest
+httpx

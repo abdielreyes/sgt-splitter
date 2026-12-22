@@ -1,0 +1,4 @@
+# Stops pip from swapping the AMD GPU build of torch for the CPU one.
+torch==2.9.1+rocm7.2.1
+torchaudio==2.9.1+rocm7.2.1
+torchvision==0.24.1+rocm7.2.1

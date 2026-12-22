@@ -1,0 +1,9 @@
+.venv/
+data/
+models/
+__pycache__/
+.pytest_cache/
+cookies.txt
+.DS_Store
+dist/
+launcher/payload.zip

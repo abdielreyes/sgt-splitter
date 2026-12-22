@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setting up Sgt. Splitter</title><link rel="icon" href="data:,">
+<style>
+:root { color-scheme:dark; } * { box-sizing:border-box; }
+body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px; background:#16181b; color:#eceae5; font:16px/1.5 "Segoe UI",system-ui,sans-serif; }
+main { width:100%; max-width:520px; } h1 { font-size:24px; margin:0 0 4px; } p { margin:0; color:#a2a7ad; }
+#step { color:#eceae5; margin-top:28px; } #share { float:right; font-variant-numeric:tabular-nums; }
+.bar { height:12px; border-radius:6px; background:#0b0c0e; overflow:hidden; margin:8px 0 14px; } .bar div { height:100%; width:0; border-radius:6px; background:#f0b429; transition:width .8s; }
+.bar.busy div { width:35%; background:linear-gradient(90deg,transparent,#f0b429,transparent); animation:slide 1.4s linear infinite; }
+@keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(290%); } }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#3a1c17; padding:12px; border-radius:6px; font-size:13px; }
+</style>
+</head>
+<body><main>
+<h1>Setting up Sgt. Splitter</h1>
+<p>This happens only once and can take a while. Keep the other window open. This page turns into the app when it is ready.</p>
+<p id="step" role="status">Starting</p>
+<div class="bar busy" id="bar"><div id="fill"></div></div>
+<pre id="error" hidden></pre>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+async function poll() {
+  try {
+    const s = await fetch('/api/status');
+    if (s.ok) return location.reload();
+    const p = await (await fetch('/setup')).json();
+    if (p.error) {
+      $('error').textContent = p.error; $('error').hidden = false; $('bar').hidden = true;
+      $('step').textContent = 'Setup stopped. Start Sgt. Splitter again to retry.';
+      return;
+    }
+    const pct = Math.round(p.share * 100);
+    $('step').textContent = p.steps ? `Step ${p.step} of ${p.steps}: ${p.text}` : 'Starting';
+    if (pct) $('step').append(Object.assign(document.createElement('span'), { id: 'share', textContent: pct + '%' }));
+    $('bar').classList.toggle('busy', !pct);
+    $('fill').style.width = pct ? pct + '%' : '';
+  } catch {
+    $('step').textContent = 'Starting the app'; $('bar').classList.add('busy'); $('fill').style.width = '';
+  }
+  setTimeout(poll, 1000);
+}
+poll();
+</script></body></html>

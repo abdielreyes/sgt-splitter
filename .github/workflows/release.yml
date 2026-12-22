@@ -1,0 +1,83 @@
+# Push a tag like v1.0.0 to publish the single-file downloads.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - run: python3 scripts/build_release.py "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+  first-start-mac:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+      - name: First start on a clean Mac
+        env:
+          SGT_SPLITTER_NO_BROWSER: "1"
+        run: |
+          unzip Sgt-Splitter-Mac.zip
+          ./Sgt-Splitter &
+          for i in $(seq 1200); do
+            curl -sf http://127.0.0.1:8000/api/status && exit 0
+            kill -0 $! || break
+            sleep 1
+          done
+          cat ~/Library/Application\ Support/SgtSplitter/setup.log
+          exit 1
+  install-windows-nvidia:  # these machines have no GPU, so this proves the installation only
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+      - name: First start with the NVIDIA packages
+        shell: bash
+        env:
+          SGT_SPLITTER_NO_BROWSER: "1"
+          SGT_SPLITTER_GPU: cu130
+          SGT_SPLITTER_HOME: ${{ runner.temp }}/sgt
+        run: |
+          ./Sgt-Splitter-Windows.exe &
+          for i in $(seq 1800); do
+            if curl -sf http://127.0.0.1:8000/api/status; then
+              "$SGT_SPLITTER_HOME/venv/Scripts/python.exe" -c "import torch; print(torch.__version__); assert torch.version.cuda"
+              exit 0
+            fi
+            kill -0 $! || break
+            sleep 1
+          done
+          cat "$SGT_SPLITTER_HOME/setup.log"
+          exit 1
+  publish:
+    needs: [first-start-mac, install-windows-nvidia]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum Sgt-Splitter-* > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" Sgt-Splitter-* SHA256SUMS.txt --title "Sgt. Splitter $GITHUB_REF_NAME" --generate-notes
